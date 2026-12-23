@@ -1,0 +1,49 @@
+-- Tests manuels à exécuter avec psql dans deux sessions distinctes.
+-- Préparation (une fois) : crée deux comptes avec 100 EUR chacun et un appareil.
+-- Les UUID de test ci-dessous sont utilisés tels quels par les commandes suivantes.
+--
+-- INSERT INTO core.clients (id, prenom, nom, email, date_naissance)
+-- VALUES ('00000000-0000-0000-0000-000000000001', 'Test', 'A', 'a@test.invalid', '1990-01-01'),
+--        ('00000000-0000-0000-0000-000000000002', 'Test', 'B', 'b@test.invalid', '1990-01-01');
+-- INSERT INTO core.comptes (id, client_id, numero_compte, solde)
+-- VALUES ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'TEST-A', 100),
+--        ('10000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000002', 'TEST-B', 100);
+-- INSERT INTO core.appareils (id, empreinte)
+-- VALUES ('20000000-0000-0000-0000-000000000001', 'test-device');
+--
+-- (a) Double dépense concurrente : ouvrir deux psql.
+-- Session 1 :
+--   BEGIN;
+--   SELECT core.sp_effectuer_virement(
+--     '10000000-0000-0000-0000-000000000001',
+--     '10000000-0000-0000-0000-000000000002',
+--     80, '20000000-0000-0000-0000-000000000001', '192.0.2.1', 'concurrent-1');
+--   -- Garder la transaction ouverte quelques secondes.
+--   COMMIT;
+-- Session 2, pendant l'attente de la session 1 :
+--   BEGIN;
+--   SELECT core.sp_effectuer_virement(
+--     '10000000-0000-0000-0000-000000000001',
+--     '10000000-0000-0000-0000-000000000002',
+--     80, '20000000-0000-0000-0000-000000000001', '192.0.2.2', 'concurrent-2');
+--   -- Après le COMMIT de la session 1, cette opération échoue pour solde insuffisant.
+--   ROLLBACK;
+-- Vérifier : SELECT solde FROM core.comptes WHERE id = '10000000-0000-0000-0000-000000000001';
+-- Le solde est 20 EUR et un seul virement de 80 EUR a été débité.
+--
+-- (b) Virements croisés : ouvrir les deux transactions en parallèle.
+-- Session 1 : BEGIN;
+--   SELECT core.sp_effectuer_virement('10000000-0000-0000-0000-000000000001',
+--     '10000000-0000-0000-0000-000000000002', 10,
+--     '20000000-0000-0000-0000-000000000001', '192.0.2.1', 'croise-a-b');
+-- Session 2 : BEGIN;
+--   SELECT core.sp_effectuer_virement('10000000-0000-0000-0000-000000000002',
+--     '10000000-0000-0000-0000-000000000001', 10,
+--     '20000000-0000-0000-0000-000000000001', '192.0.2.2', 'croise-b-a');
+-- Puis COMMIT dans les deux sessions.
+-- La fonction verrouille toujours les deux comptes par UUID croissant : aucun deadlock.
+-- La conservation se vérifie en comparant avant/après :
+--   SELECT sum(solde) FROM core.comptes
+--   WHERE id IN ('10000000-0000-0000-0000-000000000001',
+--                '10000000-0000-0000-0000-000000000002');
+-- La somme totale doit rester inchangée.
