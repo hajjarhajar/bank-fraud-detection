@@ -179,22 +179,21 @@ def make_dataset() -> tuple[list[tuple[Any, ...]], ...]:
         length = rng.randint(3, 6)
         ring = rng.sample(range(CLIENT_COUNT), length)
         start = now - timedelta(days=rng.randint(0, 60), minutes=rng.randint(0, 1_440))
+
+        elapsed = 0
         for offset, source in enumerate(ring):
             destination = ring[(offset + 1) % length]
             amount = Decimal(rng.randint(500, 7_500)).scaleb(-2)
+
             add_transfer(
                 source,
                 destination,
                 amount,
-                start + timedelta(seconds=offset * rng.randint(2, 8)),
+                start + timedelta(seconds=elapsed),
                 "cycle_blanchiment",
             )
 
-    mule_indexes = range(MULE_GROUP_COUNT * MULE_GROUP_SIZE)
-    truth.extend(
-        (uuid.uuid4(), "mules_appareil_ip", "compte", account_ids[index])
-        for index in mule_indexes
-    )
+            elapsed += rng.randint(2, 8)
 
     for _ in range(50):
         hop_count = rng.randint(3, 5)
@@ -230,6 +229,12 @@ def make_dataset() -> tuple[list[tuple[Any, ...]], ...]:
             microseconds=rng.randint(0, 999_999),
         )
         add_transfer(source, destination, amount, ts)
+
+    mule_indexes = range(MULE_GROUP_COUNT * MULE_GROUP_SIZE)
+    truth.extend(
+        (uuid.uuid4(), "mules_appareil_ip", "compte", account_ids[index])
+        for index in mule_indexes
+    )
 
     if len(calls) != TRANSFER_COUNT:
         raise AssertionError(f"Nombre de virements inattendu: {len(calls)}")
